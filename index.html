@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kamera-Moment</title>
+  <style>
+    body{font-family:Arial,sans-serif;background:#111827;color:white;
+         margin:0;padding:24px;text-align:center}
+    main{max-width:700px;margin:auto}
+    button{font-size:18px;padding:14px 24px;border:0;border-radius:10px;
+           background:#2563eb;color:white}
+    video{width:100%;max-height:70vh;margin-top:20px;background:black;
+          border-radius:10px}
+    p{line-height:1.5}
+  </style>
+</head>
+<body>
+<main>
+  <h1 id="title">Kamera-Moment</h1>
+  <p id="info">Seite wird geladen …</p>
+  <button id="start" hidden>Kamera starten</button>
+  <video id="localVideo" autoplay muted playsinline hidden></video>
+  <video id="remoteVideo" autoplay muted playsinline hidden></video>
+  <p id="statusText"></p>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+  const TARGET_TOKEN = "k7Q2mX9pL4";
+  const PANEL_TOKEN  = "v8R3nT6wZ1";
+  const TARGET_ID    = "streich-ziel-9f42c7";
+  const PANEL_ID     = "streich-panel-9f42c7";
+
+  const title = document.getElementById("title");
+  const info = document.getElementById("info");
+  const start = document.getElementById("start");
+  const localVideo = document.getElementById("localVideo");
+  const remoteVideo = document.getElementById("remoteVideo");
+  const statusText = document.getElementById("statusText");
+  const params = new URLSearchParams(location.hash.slice(1));
+
+  const rtcConfig = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      {
+        urls: [
+          "turn:openrelay.metered.ca:80",
+          "turn:openrelay.metered.ca:443"
+        ],
+        username: "openrelayproject",
+        credential: "openrelayproject"
+      }
+    ]
+  };
+
+  function say(text) {
+    statusText.textContent = text;
+  }
+
+  if (params.get("panel") === PANEL_TOKEN) {
+    title.textContent = "Kontrollpanel";
+    info.textContent = "Diesen Link nicht weiterschicken.";
+    remoteVideo.hidden = false;
+
+    const peer = new Peer(PANEL_ID, { config: rtcConfig });
+
+    peer.on("open", () => {
+      say("Bereit. Jetzt kann die andere Person ihren Link öffnen.");
+    });
+
+    peer.on("call", call => {
+      call.answer();
+
+      call.on("stream", stream => {
+        remoteVideo.srcObject = stream;
+        remoteVideo.play().catch(() => {});
+        say("Livebild verbunden.");
+      });
+
+      call.on("close", () => say("Übertragung beendet."));
+      call.on("error", () => say("Verbindungsfehler."));
+    });
+
+    peer.on("error", error => {
+      say("Verbindungsfehler: " + error.type);
+    });
+
+  } else if (params.get("ziel") === TARGET_TOKEN) {
+    title.textContent = "Dein Kamera-Moment";
+    info.textContent = "Starte die Kamera und sieh dir deine Vorschau an.";
+    start.hidden = false;
+
+    start.onclick = async () => {
+      start.disabled = true;
+      say("Kamera wird angefragt …");
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false
+        });
+
+        localVideo.srcObject = stream;
+        localVideo.hidden = false;
+        say("Kamera aktiv. Verbindung wird aufgebaut …");
+
+        const peer = new Peer(TARGET_ID, { config: rtcConfig });
+
+        peer.on("open", () => {
+          const call = peer.call(PANEL_ID, stream);
+          call.on("close", () => say("Übertragung beendet."));
+          call.on("error", () => say("Übertragungsfehler."));
+        });
+
+        peer.on("error", error => {
+          say("Verbindungsfehler: " + error.type);
+          start.disabled = false;
+        });
+
+      } catch (error) {
+        say("Kamerazugriff nicht möglich. Bitte erlaube den Zugriff in Safari.");
+        start.disabled = false;
+      }
+    };
+
+  } else {
+    title.textContent = "Danke!";
+    info.textContent = "Du kannst dieses Fenster jetzt schließen.";
+  }
+</script>
+</body>
+</html>
